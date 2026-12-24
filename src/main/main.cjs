@@ -4,7 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, ipcMain, session } = require('electron');
-const { bindSmartSpectraIpc } = require('@smartspectra/node-sdk/main');
+const { bindSmartSpectraIpc, SmartSpectraSDK } = require('@smartspectra/node-sdk/main');
+const { trackReaders, waitForReaders } = require('./reader-shutdown.cjs');
 const { createStore } = require('./store.cjs');
 
 const root = path.join(__dirname, '..', '..');
@@ -41,6 +42,9 @@ const fromOurPage = (event) => {
   if (!event.senderFrame || !event.senderFrame.url.startsWith('file://')) throw new Error('Not allowed.');
 };
 
+const readers = trackReaders(SmartSpectraSDK);
+waitForReaders(app, readers);
+
 app.whenReady().then(() => {
   let replay = null;
   let replayError = null;
@@ -52,7 +56,7 @@ app.whenReady().then(() => {
   handle('nine:key', () => apiKey);
   handle('nine:list', () => store.list());
   handle('nine:read', (id) => store.read(id));
-  handle('nine:save', (recording) => store.save(recording));
+  handle('nine:save', (recording) => readers.hold(store.save(recording)));
   handle('nine:remove', (id) => store.remove(id));
   handle('nine:remove-all', () => store.removeAll());
 
