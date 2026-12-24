@@ -21,7 +21,8 @@
     "replay": "npm run build && electron . --replay",
     "test": "node --test test/*.test.js",
     "check:sdk": "node scripts/check-sdk.mjs",
-    "report": "node scripts/report.mjs"
+    "report": "node scripts/report.mjs",
+    "bench": "node bench/run.mjs"
   },
   "engines": {
     "node": ">=22"
