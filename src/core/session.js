@@ -3,7 +3,7 @@
 
 import { BreathDetector } from './breath-detector.js';
 import { SignalQuality } from './signal-quality.js';
-import { align, median } from './alignment.js';
+import { align, breathPeriod, median } from './alignment.js';
 import { scoreSets, scoreTaps, summarise } from './scoring.js';
 
 export const RECORDING_FORMAT = 'nine-recording';
@@ -103,7 +103,12 @@ export class Session {
       confirmMs: breaths.length ? median(breaths.map((b) => b.confirmedAt - b.t)) : null,
     };
     if (this.mode === 'check') {
-      return { mode: 'check', from: this.from, to, spans, lag, check: scoreTaps({ breaths, taps: this.presses, spans }) };
+      // A breath is only known once the trace has turned, so the camera has had
+      // no chance yet to find the ones at the very end. Leave those taps out.
+      const heard = this.samples.at(-1)?.t ?? to;
+      const wait = Math.max(1500, (breathPeriod(breaths.map((b) => b.t)) ?? 4000) * 0.5);
+      const ending = { from: heard - wait, to: Infinity, reason: 'end' };
+      return { mode: 'check', from: this.from, to, spans, lag, check: scoreTaps({ breaths, taps: this.presses, spans: [...spans, ending] }) };
     }
     const { sets, offset, period } = scoreSets({ breaths, presses: this.presses, spans });
     // Stopped so soon after a nine that its breath had not come through yet:

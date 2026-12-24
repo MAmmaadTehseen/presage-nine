@@ -91,3 +91,15 @@ test('stopping right after a nine does not count it as a mistake', () => {
   assert.deepEqual(r.sets.map((s) => s.verdict), ['on', 'unscored']);
   assert.equal(r.sets[1].cut, true);
 });
+
+test('a check that ends just after a tap does not blame the camera for it', () => {
+  const rec = build([], { mode: 'check' });
+  const { tops } = synthSignal({ seconds: 260, seed: 11 });
+  const mine = tops.filter((t) => t > rec.from + 500 && t < 160000);
+  rec.presses = mine.map((t) => [t + 150, 'count']);
+  rec.to = mine.at(-1) + 300;
+  rec.samples = rec.samples.filter((s) => s[0] < rec.to);
+  const { check } = sessionFromRecording(rec).result();
+  assert.deepEqual([check.missed, check.extra, check.leftOut], [0, 0, 1]);
+  assert.equal(check.matched, mine.length - 1);
+});
