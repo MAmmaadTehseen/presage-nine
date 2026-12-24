@@ -21,6 +21,12 @@ npm start
 
 The SDK supports Linux x64 and arm64 (glibc 2.35 or newer), macOS on Apple Silicon, and Windows x64. Nine has been run on Ubuntu 26.04 x64 only.
 
+### Setting up the camera
+
+After you turn the camera on, the setup screen tells you one thing to do at a time, such as "It is too dark. Put a lamp in front of you", with a short list below it: camera speed, light, face, upper chest, sitting still, breathing. The SDK reports one problem at a time, so the other steps stay open until that one is fixed. Counting can start when the breathing is readable, about half a minute after the picture is good.
+
+The SDK stops when pictures come in too slowly. During setup, Nine then starts the camera again by itself, up to six times, and asks it for a smaller picture (960 x 540). If that does not help, the camera goes off and Nine says why. Close other apps and add light, then try again.
+
 ### Another camera, such as a phone
 
 Nine uses the default camera. To use another one, give a part of its name:
@@ -29,12 +35,16 @@ Nine uses the default camera. To use another one, give a part of its name:
 npm start -- --camera=phone
 ```
 
+Capital letters do not matter. If no camera has that name, Nine lists the ones it found.
+
 An Android phone (Android 12 or newer) can be that camera on Linux, over USB, with [scrcpy](https://github.com/Genymobile/scrcpy) and `v4l2loopback`:
 
 ```bash
 sudo modprobe v4l2loopback video_nr=10 card_label=Phone exclusive_caps=1
 scrcpy --video-source=camera --camera-facing=front --camera-size=1280x720 --camera-fps=30 --no-audio --no-window --v4l2-sink=/dev/video10
 ```
+
+Turn on USB debugging on the phone first, and accept the question it shows when you plug it in. Leave `scrcpy` running, and start Nine in a second terminal. Stand the phone on its side on something steady, so that the picture is upright and does not move.
 
 ## Try it without a camera
 
