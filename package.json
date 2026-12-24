@@ -1,0 +1,28 @@
+{
+  "name": "presage-nine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nine: a breath counting attention exercise that checks your count against your actual breaths, live, with the SmartSpectra SDK.",
+  "license": "MIT",
+  "main": "src/main/main.cjs",
+  "dependencies": {
+    "@smartspectra/node-sdk": "3.5.0"
+  },
+  "devDependencies": {
+    "@fontsource/alegreya": "5.3.1",
+    "@fontsource/alegreya-sans": "5.3.1",
+    "electron": "43.8.1",
+    "esbuild": "0.28.2"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "replay": "npm run build && electron . --replay",
+    "test": "node --test test/*.test.js",
+    "check:sdk": "node scripts/check-sdk.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

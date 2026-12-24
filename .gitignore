@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+dist/
+submission/
+*.log
+
+src/renderer/out/
+src/main/preload.bundle.cjs
