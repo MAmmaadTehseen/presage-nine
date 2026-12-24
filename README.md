@@ -77,7 +77,7 @@ The exercise is the breath counting task from:
 
 Participants counted breaths from 1 to 9 over and over, pressing one button for breaths 1 to 8 and another for breath 9. In the first two studies they had a third button for a count they knew they had lost. Accuracy came from the button presses. A breathing belt on some participants (52 in Study 1, 69 in Study 2) showed that average press rate followed average breath rate (r = 0.99).
 
-Nine is different in several ways. It compares keys with single breaths, not only averages. It uses a webcam, not a belt. Sessions are shorter (3 to 15 minutes; the studies used 15 to 18), and there are no questions about mind wandering along the way. **This version has not been validated**, and a score here cannot be compared with the scores in the paper.
+Nine is different in several ways. It compares keys with single breaths, not only averages. It uses a webcam, not a belt. Sessions run from 3 to 15 minutes (Studies 1 and 2 used 18 and 15), and there are no questions about mind wandering along the way. **This version has not been validated**, and a score here cannot be compared with the scores in the paper.
 
 Later work is mixed. [Wong and colleagues (2018)](https://doi.org/10.1007/s12671-017-0880-1) reproduced the task's basic properties in 127 undergraduates. [Treves and colleagues (2025)](https://doi.org/10.1111/psyp.70071) found no positive link with self-reported mindfulness in 78 adolescents who tend to ruminate, and suggested the task may measure a narrow kind of sustained attention.
 
