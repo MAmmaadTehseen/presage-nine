@@ -22,6 +22,7 @@
     "test": "node --test test/*.test.js",
     "check:sdk": "node scripts/check-sdk.mjs",
     "report": "node scripts/report.mjs",
+    "tune": "node scripts/tune.mjs",
     "bench": "node bench/run.mjs"
   },
   "engines": {

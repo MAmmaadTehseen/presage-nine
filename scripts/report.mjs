@@ -2,26 +2,15 @@
 // Only real camera sessions are counted; invented signals are skipped.
 //   npm run report            reads the app's own folder
 //   npm run report -- FOLDER  reads another folder
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { reportOn, totalChecks } from '../src/core/report.js';
-import { validateRecording } from '../src/core/session.js';
+import { readSessions, sessionsFolder } from './sessions.mjs';
 
-const config = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support')
-  : process.platform === 'win32' ? process.env.APPDATA
-    : process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
-const folder = process.argv[2] ?? join(config, 'presage-nine', 'sessions');
-const files = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')).sort() : [];
+const folder = process.argv[2] ?? sessionsFolder;
 
 const n = (x, digits = 1) => (Number.isFinite(x) ? x.toFixed(digits) : 'not measured');
 const reports = [];
-for (const file of files) {
-  let recording;
-  try { recording = validateRecording(JSON.parse(readFileSync(join(folder, file), 'utf8'))); } catch (e) {
-    console.log(`${file}: skipped, ${e.message}`);
-    continue;
-  }
+for (const { file, recording, error } of readSessions(folder)) {
+  if (error) { console.log(`${file}: skipped, ${error}`); continue; }
   if (recording.source !== 'live') { console.log(`${file}: skipped, not a live session`); continue; }
   const r = reportOn(recording);
   reports.push(r);

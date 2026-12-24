@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { reportOn, totalChecks } from '../src/core/report.js';
+import { scoreTaps } from '../src/core/scoring.js';
 import { detailText, verdictText } from '../src/core/words.js';
 
 const { createStore } = createRequire(import.meta.url)('../src/main/store.cjs');
@@ -48,6 +49,15 @@ test('report adds up checks', () => {
   const total = totalChecks([r, r, reportOn(fixture('synthetic-count'))]);
   assert.equal(total.sessions, 2);
   assert.equal(total.taps, 2 * r.check.taps);
+});
+
+test('a check says when each miss and extra happened', () => {
+  const taps = [0, 4000, 8000, 12000, 16000].map((t) => ({ t: t + 200, key: 'count' }));
+  const breaths = [0, 4000, 10200, 12000, 16000].map((t) => ({ t }));
+  const c = scoreTaps({ breaths, taps });
+  assert.deepEqual([c.matched, c.missed, c.extra], [4, 1, 1]);
+  assert.ok(Math.abs(c.missedAt[0] - 8000) < 300);
+  assert.deepEqual(c.extraAt, [10200]);
 });
 
 test('sentences match the numbers', () => {

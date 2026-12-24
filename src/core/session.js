@@ -188,9 +188,9 @@ export function applyEvent(session, event, t = event.t) {
   return [];
 }
 
-/** Rebuild a finished session from a file. */
-export function sessionFromRecording(r) {
-  const session = new Session({ mode: r.mode });
+/** Rebuild a finished session from a file. `detector` tries other detector settings on it. */
+export function sessionFromRecording(r, { detector } = {}) {
+  const session = new Session({ mode: r.mode, detector });
   for (const e of recordingEvents(r)) applyEvent(session, e);
   return session;
 }

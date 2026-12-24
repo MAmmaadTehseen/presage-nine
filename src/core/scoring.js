@@ -155,8 +155,10 @@ export function scoreTaps({ breaths, taps, spans = [] }) {
   const inRange = (t) => t >= first && t <= last;
 
   const pairs = a.pairs.filter(([b, p]) => trusted(breaths[b].t) && trusted(tapTimes[p]));
-  const missed = a.lonelyPresses.filter((p) => trusted(tapTimes[p])).length;
-  const extra = a.lonelyBreaths.filter((b) => trusted(breaths[b].t) && inRange(breaths[b].t)).length;
+  const missedAt = a.lonelyPresses.filter((p) => trusted(tapTimes[p])).map((p) => tapTimes[p] - a.offset);
+  const extraAt = a.lonelyBreaths.filter((b) => trusted(breaths[b].t) && inRange(breaths[b].t)).map((b) => breaths[b].t);
+  const missed = missedAt.length;
+  const extra = extraAt.length;
   const residuals = pairs.map(([b, p]) => Math.abs(tapTimes[p] - a.offset - breaths[b].t));
   const matched = pairs.length;
   return {
@@ -165,6 +167,8 @@ export function scoreTaps({ breaths, taps, spans = [] }) {
     matched,
     missed, // taps with no detected breath
     extra, // detected breaths with no tap
+    missedAt, // when those happened, on the clock of the trace
+    extraAt,
     leftOut: tapTimes.length - matched - missed,
     share: matched + missed ? matched / (matched + missed) : null,
     offsetMs: a.offset,
