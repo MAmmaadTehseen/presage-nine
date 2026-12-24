@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const SCREENS = ['start', 'settle', 'task', 'result', 'past'];
 const CHECK_MS = 120000;
 const OVERTIME_MS = 90000; // how long we wait for the last set to finish
+const SILENCE_MS = 20000; // no samples for this long: they are not coming back
 
 const state = {
   screen: 'start',
@@ -115,6 +116,10 @@ async function closeSource() {
   state.source = null;
   trace.stop();
   $('preview').srcObject = null;
+  if (source?.live) {
+    $('camera').querySelector('.lamp').hidden = true;
+    $('camera-label').textContent = 'Camera off, one moment';
+  }
   resetConsent(); // agreement covers one sitting, never the next
   if (source) await source.stop();
   if (state.source === null) $('camera').hidden = true;
@@ -126,6 +131,12 @@ function update() {
   if (!source || !session) return;
   const t = source.now();
   const q = session.quality.now(t);
+
+  // After a long stall the SDK turns every later picture away without a word.
+  if (source.live && q.reason === 'gap' && t - session.quality.lastArrivalAt > SILENCE_MS) {
+    handlers.error('The breathing signal stopped and did not come back, so the camera is off now. Close heavy apps, check the camera, and start again.');
+    return;
+  }
 
   if (state.screen === 'settle') {
     say('settle-status', settleText(q, session, t));
@@ -179,7 +190,8 @@ function settleText(q, session, t) {
   if (q.reason !== 'confidence') return untrustedText(q);
   const waited = t - session.quality.startedAt;
   return waited < 32000
-    ? `I see your chest moving. The reading needs about ${Math.max(1, Math.ceil((32000 - waited) / 1000))} more seconds to become reliable.`
+    // In steps of ten, or a screen reader would read out every second.
+    ? `I see your chest moving. The reading needs about ${Math.max(1, Math.ceil((32000 - waited) / 10000)) * 10} more seconds to become reliable.`
     : 'The reading is still not reliable. More light, a plainer top, or sitting stiller may help.';
 }
 
@@ -340,7 +352,7 @@ function checkResult(result, recording) {
     [String(c.missed), 'breaths the camera missed'],
     [String(c.extra), 'extra breaths it reported'],
     [`${((c.spreadMs ?? 0) / 1000).toFixed(2)} s`, 'typical timing difference'],
-    [String(c.leftOut), 'presses left out, signal unreadable'],
+    [String(c.leftOut), 'presses left out, signal unreadable or check ending'],
     ...(Number.isFinite(recording.sampleDelayMs) ? [[`${(recording.sampleDelayMs / 1000).toFixed(2)} s`, 'delay of the camera signal']] : []),
     ...(result.lag.confirmMs ? [[`${(result.lag.confirmMs / 1000).toFixed(2)} s`, 'then, time to be sure of a breath']] : []),
   ]);
@@ -427,6 +439,13 @@ async function openPast() {
   show('past');
 }
 
+async function readSaved(id) {
+  try { return validateRecording(await window.nine.read(id)); } catch (e) {
+    setAlert(`Could not open that session. ${e.message}`);
+    return null;
+  }
+}
+
 function pastRow(item) {
   const li = document.createElement('li');
   const label = document.createElement('span');
@@ -446,13 +465,17 @@ function pastRow(item) {
   };
   if (!item.unreadable) {
     button('Open', async () => {
-      const recording = validateRecording(await window.nine.read(item.id));
+      const recording = await readSaved(item.id);
+      if (!recording) return;
       state.replay = { recording, fromDisk: true };
       showReplayBanner(recording, item.id);
       state.session = sessionFromRecording(recording);
       showResult(state.session, { recording, canSave: false, savedId: item.id });
     });
-    button('Replay', async () => startReplay(await window.nine.read(item.id), item.id, { fromDisk: true }));
+    button('Replay', async () => {
+      const recording = await readSaved(item.id);
+      if (recording) startReplay(recording, item.id, { fromDisk: true });
+    });
   }
   button('Delete', async () => { await window.nine.remove(item.id); await openPast(); }, 'danger');
   return li;

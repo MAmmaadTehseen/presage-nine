@@ -17,10 +17,18 @@ const MESSAGES = {
   [SmartSpectraErrorCode.kNetworkError]: 'Could not reach Presage to check the key. Check your internet connection and try again.',
   [SmartSpectraErrorCode.kServerError]: 'The Presage service had a problem. Wait a minute and try again.',
   [SmartSpectraErrorCode.kInputUnavailable]: 'The camera is not available. Close other apps that use it and try again.',
+  [SmartSpectraErrorCode.kMetricNotAuthorized]: 'This API key is not allowed to read breathing. Check your plan at physiology.presagetech.com.',
+  [SmartSpectraErrorCode.kProcessingFailed]: 'The breathing reader could not start, or stopped working. Check that the internet connection is up and does not block Presage, then try again.',
   [SmartSpectraErrorCode.kSustainedLowFrameRate]: 'The camera is too slow right now. More light, or fewer open apps, usually helps.',
 };
 
-const explain = (code, message) => MESSAGES[code] ?? (/camera/i.test(message)
+const CAMERA = {
+  NotFoundError: 'No camera was found. Plug one in, or switch it on, and try again.',
+  NotReadableError: 'The camera is there but could not be opened. Another app is probably using it. Close that app and try again.',
+  NotAllowedError: 'This computer does not let Nine use the camera. Allow it in the system privacy settings and try again.',
+};
+
+const explain = (code, message, name) => MESSAGES[code] ?? CAMERA[name] ?? (/camera/i.test(message)
   ? 'The camera could not be opened. Close other apps that use it, check it is plugged in, and try again.'
   : `The breathing reader stopped: ${message}`);
 
@@ -37,14 +45,24 @@ export class LiveSource {
 
   async start() {
     const h = this.handlers;
-    this.sdk = new SmartSpectraSDK({
-      apiKey: await window.nine.key(),
+    const apiKey = await window.nine.key();
+    if (this.stopped) return; // stopped before the camera was even asked for
+    const sdk = this.sdk = new SmartSpectraSDK({
+      apiKey,
       // Only what the exercise needs: the chest trace and the rate that
       // carries its confidence. No pulse, no face metrics.
       requestedMetrics: [MetricType.CHEST_BREATHING, MetricType.BREATHING_RATE],
       enableTelemetry: false,
     });
-    this.sdk.on('streamAvailable', (stream) => h.stream(stream));
+    this.sdk.on('streamAvailable', (stream) => {
+      // Stopped while the camera was still opening: switch it straight off.
+      if (this.stopped) { for (const track of stream.getTracks()) track.stop(); return; }
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        this.#fail(SmartSpectraErrorCode.kInputUnavailable, 'the camera went away');
+      });
+      this.stream = stream;
+      h.stream(stream);
+    });
     this.sdk.on('validationStatus', (code, _us, hint) => h.validation({ t: this.now(), code, hint }));
     this.sdk.on('metrics', (buffer) => {
       const breathing = decodeMetrics(buffer).breathing;
@@ -70,15 +88,15 @@ export class LiveSource {
       if (status === ProcessingStatus.kError) this.#fail(0, 'an unknown error');
     });
     try {
-      await this.sdk.start();
+      await sdk.start();
     } catch (e) {
-      this.#fail(e.code, e.message);
+      this.#fail(e.code, e.message, e.cause?.name);
     }
   }
 
-  #fail(code, message) {
+  #fail(code, message, name) {
     // The SDK reports kError and then the reason; wait a moment for the reason.
-    if (code) this.reason = explain(code, message);
+    if (code || name) this.reason ??= explain(code, message, name);
     if (this.failed || this.stopped) return;
     this.failed = true;
     setTimeout(() => {
@@ -88,6 +106,9 @@ export class LiveSource {
 
   async stop() {
     this.stopped = true;
+    // The SDK lets go of the camera only after it has wound down, which can
+    // take seconds. Switch the camera off first.
+    for (const track of this.stream?.getTracks() ?? []) track.stop();
     const { sdk } = this;
     this.sdk = null;
     if (!sdk) return;
