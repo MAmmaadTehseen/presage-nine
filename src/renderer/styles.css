@@ -123,6 +123,20 @@ input[type="radio"], input[type="checkbox"] { width: 19px; height: 19px; margin:
 .preview video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; transform: scaleX(-1); border-radius: 4px; }
 .preview figcaption, .trace figcaption { color: var(--ash); font-size: 16px; margin-top: 8px; }
 .status { font-size: 21px; min-height: 1.5em; }
+.setup { list-style: none; padding: 0; margin: 0 0 14px; max-width: 420px; }
+.setup li { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--rule); font-size: 17px; }
+.setup li::before { content: "·"; width: 1em; text-align: center; font-weight: 700; }
+.setup li span { margin-left: auto; font-size: 16px; }
+.setup .unknown { color: var(--ash); }
+.setup .ok::before { content: "✓"; color: var(--pencil); }
+.setup .ok span { color: var(--pencil); }
+.setup .wait::before { content: "…"; }
+.setup .fix { font-weight: 700; }
+.setup .fix::before { content: "!"; color: var(--lamp); }
+.setup .fix span { color: var(--lamp); }
+.placement { margin: 0 0 16px; font-size: 17px; }
+.placement summary { cursor: pointer; }
+.placement .tips { margin: 8px 0 0; }
 .tips { padding-left: 20px; margin: 0 0 16px; font-size: 17px; color: var(--ash); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: none; }
 

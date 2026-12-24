@@ -21,6 +21,21 @@ npm start
 
 The SDK supports Linux x64 and arm64 (glibc 2.35 or newer), macOS on Apple Silicon, and Windows x64. Nine has been run on Ubuntu 26.04 x64 only.
 
+### Another camera, such as a phone
+
+Nine uses the default camera. To use another one, give a part of its name:
+
+```bash
+npm start -- --camera=phone
+```
+
+An Android phone (Android 12 or newer) can be that camera on Linux, over USB, with [scrcpy](https://github.com/Genymobile/scrcpy) and `v4l2loopback`:
+
+```bash
+sudo modprobe v4l2loopback video_nr=10 card_label=Phone exclusive_caps=1
+scrcpy --video-source=camera --camera-facing=front --camera-size=1280x720 --camera-fps=30 --no-audio --no-window --v4l2-sink=/dev/video10
+```
+
 ## Try it without a camera
 
 ```bash

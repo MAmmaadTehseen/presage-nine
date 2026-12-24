@@ -32,12 +32,38 @@ const explain = (code, message, name) => MESSAGES[code] ?? CAMERA[name] ?? (/cam
   ? 'The camera could not be opened. Close other apps that use it, check it is plugged in, and try again.'
   : `The breathing reader stopped: ${message}`);
 
+const FULL = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+// About half the data. For computers that cannot keep up with the full picture.
+const LIGHT = { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } };
+
+/** Opens the camera whose name contains `wanted`, for example a phone. Empty means the usual one. */
+async function openCamera(wanted, size) {
+  const media = navigator.mediaDevices;
+  if (!wanted) return media.getUserMedia({ video: { ...size, facingMode: 'user' } });
+  const cameras = async () => (await media.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  let found = await cameras();
+  if (!found.some((d) => d.label)) {
+    // Names stay hidden until a camera has been allowed once.
+    const any = await media.getUserMedia({ video: true });
+    found = await cameras();
+    for (const track of any.getTracks()) track.stop();
+  }
+  const match = found.find((d) => d.label.toLowerCase().includes(wanted.toLowerCase()));
+  if (!match) {
+    const names = found.map((d) => d.label).join(', ') || 'none';
+    throw Object.assign(new Error('no such camera'), { shown: `No camera is called "${wanted}". Found: ${names}.` });
+  }
+  return media.getUserMedia({ video: { ...size, deviceId: { exact: match.deviceId } } });
+}
+
 /** The webcam, read by the SmartSpectra SDK. */
 export class LiveSource {
   live = true;
 
-  constructor(handlers) {
+  constructor(handlers, { camera = '', light = false } = {}) {
     this.handlers = handlers;
+    this.camera = camera; // part of a camera's name, or empty for the usual one
+    this.light = light; // ask for a smaller picture
     this.failed = false;
   }
 
@@ -54,7 +80,7 @@ export class LiveSource {
       requestedMetrics: [MetricType.CHEST_BREATHING, MetricType.BREATHING_RATE],
       enableTelemetry: false,
     });
-    this.sdk.on('streamAvailable', (stream) => {
+    const opened = (stream) => {
       // Stopped while the camera was still opening: switch it straight off.
       if (this.stopped) { for (const track of stream.getTracks()) track.stop(); return; }
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
@@ -62,7 +88,8 @@ export class LiveSource {
       });
       this.stream = stream;
       h.stream(stream);
-    });
+    };
+    this.sdk.on('streamAvailable', opened);
     this.sdk.on('validationStatus', (code, _us, hint) => {
       if (!this.stopped) h.validation({ t: this.now(), code, hint });
     });
@@ -93,19 +120,28 @@ export class LiveSource {
       if (status === ProcessingStatus.kError) this.#fail(0, 'an unknown error');
     });
     try {
+      if (this.camera || this.light) {
+        const stream = await openCamera(this.camera, this.light ? LIGHT : FULL);
+        opened(stream);
+        if (this.stopped) return;
+        sdk.useMediaStream(stream);
+      }
       await sdk.start();
     } catch (e) {
+      if (e.shown) this.reason = e.shown;
+      else if ((this.camera || this.light) && !e.code) e.cause ??= e; // our own getUserMedia: its name says what went wrong
       this.#fail(e.code, e.message, e.cause?.name);
     }
   }
 
   #fail(code, message, name) {
     // The SDK reports kError and then the reason; wait a moment for the reason.
+    if (code === SmartSpectraErrorCode.kSustainedLowFrameRate) this.slow = true;
     if (code || name) this.reason ??= explain(code, message, name);
     if (this.failed || this.stopped) return;
     this.failed = true;
     setTimeout(() => {
-      if (!this.stopped) this.handlers.error(this.reason ?? explain(code, message));
+      if (!this.stopped) this.handlers.error(this.reason ?? explain(code, message), { slow: this.slow });
     }, 250);
   }
 

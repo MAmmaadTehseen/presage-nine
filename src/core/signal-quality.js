@@ -23,6 +23,7 @@ export class SignalQuality {
     this.closed = []; // finished untrusted spans {from, to, reason}
     this.unstableFrom = null;
     this.warning = null; // {from, code, hint}
+    this.code = null; // the last validation code, null until there is one
     this.lastSampleAt = null;
     this.lastArrivalAt = null; // samples can reach us well after they were taken
     this.startedAt = null;
@@ -43,6 +44,7 @@ export class SignalQuality {
   }
 
   validation({ t, code, hint = '' }) {
+    this.code = code;
     if (code === VALIDATION_OK) {
       if (this.warning) this.#closeWarning(t);
       this.warning = null;

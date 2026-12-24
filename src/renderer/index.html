@@ -77,11 +77,16 @@
         <div>
           <h1 id="settle-title" tabindex="-1">Sit still and breathe as you normally do</h1>
           <p id="settle-status" class="status" role="status">Looking for your breathing.</p>
-          <ul class="tips">
-            <li>Keep your face and upper chest in the picture, facing the camera.</li>
-            <li>Put light in front of you, not behind you.</li>
-            <li>Plain, light clothes are easier to read than dark or striped ones.</li>
-          </ul>
+          <ul class="setup" id="setup" aria-label="Camera setup"></ul>
+          <details class="placement" id="placement">
+            <summary>Where to put the camera</summary>
+            <ul class="tips">
+              <li><b>Laptop webcam:</b> put the laptop on a table, not your lap. Tilt the screen until your face and upper chest are in the picture.</li>
+              <li><b>Phone:</b> stand it on its side against something heavy. Do not hold it.</li>
+              <li>Sit about an arm’s length away, with a lamp or window in front of you, not behind.</li>
+              <li>Wear a plain, light top that is not loose. Hoodies and dark or striped clothes are hard to read.</li>
+            </ul>
+          </details>
           <p class="actions">
             <button type="button" class="primary" id="begin" disabled>Start counting</button>
             <button type="button" id="begin-check" disabled>Check the camera first</button>

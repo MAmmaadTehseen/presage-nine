@@ -1,4 +1,5 @@
 import { Session, sessionFromRecording, validateRecording } from '../core/session.js';
+import { setupGuide } from '../core/setup-guide.js';
 import { clock, plural, verdictText } from '../core/words.js';
 import { LiveSource, ReplaySource, sdkVersion } from './sources.js';
 import { Trace } from './trace.js';
@@ -9,6 +10,8 @@ const $ = (id) => document.getElementById(id);
 const SCREENS = ['start', 'settle', 'task', 'result', 'past'];
 const CHECK_MS = 120000;
 const OVERTIME_MS = 90000; // how long we wait for the last set to finish
+const SLOW_TRIES = 6; // how often to start a slow camera again before giving up
+const SLOW_NOTE_MS = 20000; // how long the checklist keeps saying so
 const SILENCE_MS = 20000; // no samples for this long: they are not coming back
 
 const state = {
@@ -21,6 +24,9 @@ const state = {
   hasKey: false,
   replay: null,
   wasTrusted: false,
+  guide: null, // {key, since} the advice on screen, so that it does not flicker
+  slowTries: 0,
+  slowAt: -Infinity,
   closing: null, // the last source, still winding down
 };
 
@@ -76,7 +82,17 @@ const handlers = {
     if (state.session.press(e.key, e.t)) flash(e.key);
   },
   end() { if (!state.source.live) finish(); },
-  async error(message) {
+  async error(message, { slow = false } = {}) {
+    // The SDK switches off when pictures come in too slowly. While someone is
+    // still setting up, say what to do and try again instead of sending them away.
+    if (slow && state.screen === 'settle' && state.slowTries < SLOW_TRIES) {
+      state.slowTries += 1;
+      state.slowAt = state.source.now();
+      closeSource();
+      state.session = new Session();
+      openSource(new LiveSource(handlers, { camera: boot.camera, light: true }));
+      return;
+    }
     if (state.screen === 'task' && state.session?.presses.length) {
       await finish();
     } else {
@@ -105,6 +121,9 @@ async function openSource(source) {
   $('live-sets').replaceChildren();
   $('verdict-live').textContent = '';
   say('rate', '');
+  state.guide = null;
+  $('setup').hidden = !source.live;
+  $('placement').hidden = !source.live;
   show('settle');
   clearInterval(state.timer);
   state.timer = setInterval(update, 200);
@@ -139,7 +158,8 @@ function update() {
   }
 
   if (state.screen === 'settle') {
-    say('settle-status', settleText(q, session, t));
+    if (source.live) showGuide(q, session, t);
+    else say('settle-status', q.trusted ? 'Signal readable.' : untrustedText(q));
     const r = session.rates.at(-1);
     say('rate', r?.confidence > 0 ? `Rate ${Math.round(r.value)} a minute, confidence ${Math.round(r.confidence)} of 100.` : '');
     const ready = q.trusted && source.live;
@@ -185,14 +205,31 @@ function untrustedText(q) {
   return 'Waiting for the camera.';
 }
 
-function settleText(q, session, t) {
-  if (q.trusted) return state.source.live ? 'I can read your breathing. Start when you are ready.' : 'Signal readable.';
-  if (q.reason !== 'confidence') return untrustedText(q);
-  const waited = t - session.quality.startedAt;
-  return waited < 32000
-    // In steps of ten, or a screen reader would read out every second.
-    ? `I see your chest moving. The reading needs about ${Math.max(1, Math.round((32000 - waited) / 10000)) * 10} more seconds to become reliable.`
-    : 'The reading is still not reliable. More light, a plainer top, or sitting stiller may help.';
+// The SDK can change its mind several times a second. New advice has to hold for
+// a moment before it replaces what someone is reading.
+const GUIDE_HOLD_MS = 900;
+
+function showGuide(q, session, t) {
+  const { quality } = session;
+  const waitedMs = quality.startedAt === null ? 0 : t - quality.startedAt;
+  const guide = setupGuide({ code: quality.code, hint: quality.warning?.hint, trusted: q.trusted, reason: q.reason, waitedMs, restarted: t - state.slowAt < SLOW_NOTE_MS });
+  const key = guide.title + guide.fix + guide.steps.map((s) => s.state);
+  if (state.guide?.key !== key) {
+    state.guide = { key, since: t, shown: state.guide?.shown };
+  }
+  if (state.guide.shown === key) return;
+  if (state.guide.shown && !q.trusted && t - state.guide.since < GUIDE_HOLD_MS) return;
+  state.guide.shown = key;
+  say('settle-status', `${guide.title} ${guide.fix}`.trim());
+  $('setup').replaceChildren(...guide.steps.map(({ label, state: at }) => {
+    const li = document.createElement('li');
+    li.className = at;
+    li.append(label);
+    const note = document.createElement('span');
+    note.textContent = { ok: 'good', fix: 'fix this', wait: 'one moment', unknown: '' }[at];
+    li.append(note);
+    return li;
+  }));
 }
 
 // ---------------------------------------------------------------- the task
@@ -406,7 +443,9 @@ $('consent-form').addEventListener('submit', (e) => {
     sounds: $('sounds').checked,
   };
   state.session = new Session();
-  openSource(new LiveSource(handlers));
+  state.slowTries = 0;
+  state.slowAt = -Infinity;
+  openSource(new LiveSource(handlers, { camera: boot.camera }));
 });
 
 $('begin').addEventListener('click', () => startTask('count'));

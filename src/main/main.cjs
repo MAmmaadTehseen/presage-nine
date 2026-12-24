@@ -48,7 +48,7 @@ app.whenReady().then(() => {
 
   const store = createStore(path.join(app.getPath('userData'), 'sessions'));
   const handle = (name, fn) => ipcMain.handle(name, (event, ...args) => { fromOurPage(event); return fn(...args); });
-  handle('nine:startup', () => ({ hasKey: apiKey !== '', replay, replayError }));
+  handle('nine:startup', () => ({ hasKey: apiKey !== '', replay, replayError, camera: option('camera') || '' }));
   handle('nine:key', () => apiKey);
   handle('nine:list', () => store.list());
   handle('nine:read', (id) => store.read(id));
