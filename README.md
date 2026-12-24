@@ -1,0 +1,94 @@
+# Nine
+
+Count your breaths from one to nine, then start again. Press `Space` for breaths one to eight and `Enter` for breath nine. Nine reads your breathing from the webcam with the [SmartSpectra SDK](https://github.com/Presage-Security/SmartSpectra) and compares it with your count, breath by breath. Where the two part is where the count slipped.
+
+It is an attention exercise for a desktop computer. It is not a medical device, and it says nothing about your health.
+
+## Run it
+
+You need Node 22 or newer, a webcam, an internet connection and a free API key from [physiology.presagetech.com](https://physiology.presagetech.com/auth/login).
+
+```bash
+git clone https://github.com/MAmmaadTehseen/presage-nine.git
+cd presage-nine
+npm install
+cp .env.example .env      # then paste your key after SMARTSPECTRA_API_KEY=
+npm run check:sdk         # loads the SDK and checks the key, without the camera
+npm start
+```
+
+`npm install` downloads about 650 MB, because the SDK package brings its native library for every platform and Electron adds its own. The first `npm start` finishes the Electron download.
+
+The SDK supports Linux x64 and arm64 (glibc 2.35 or newer), macOS on Apple Silicon, and Windows x64. Nine has been run on Ubuntu 26.04 x64 only.
+
+## Try it without a camera
+
+```bash
+npm run replay                                        # an invented counting session
+npm run replay -- fixtures/synthetic-check.json       # an invented camera check
+npm run replay -- fixtures/synthetic-count.json --speed=8
+```
+
+Replay plays a saved signal file through the same code. The camera is blocked, and a banner stays on screen the whole time saying that it is a replay and whether the signal came from a person or from a script. The two files in `fixtures/` were made by `scripts/make-fixtures.mjs` and come from no one.
+
+## Keys
+
+| Key | Meaning |
+| --- | --- |
+| `Space` | a breath, one to eight |
+| `Enter` | breath nine |
+| `Backspace` | I lost count, start again at one |
+| `Esc` | stop, and turn the camera off |
+
+There are buttons on the screen for all of them. Optional soft tones let you count with your eyes closed. With reduced motion turned on in your system, the trace draws across a still page instead of scrolling.
+
+## How it works
+
+```
+webcam ─ SmartSpectra SDK ─ chest trace, about 30 samples a second
+                              │
+              breath-detector.js   finds single breaths
+              signal-quality.js    marks stretches that cannot be trusted
+                              │
+keys ───────── alignment.js        pairs keys with breaths, in order
+                              │
+                   scoring.js      on nine, early, late, lost, or not scored
+```
+
+- **The signal.** The app asks the SDK for `CHEST_BREATHING` and `BREATHING_RATE` only. The SDK gives a waveform and a 30-second average rate. It does not mark single breaths, so `src/core/breath-detector.js` does that: light smoothing, then a turning-point tracker that accepts the top of a breath once the trace has fallen by 30% of that person's recent breath size.
+- **Delay.** A breath is therefore reported a little after it happens. Nothing in the score depends on that delay, because keys and breaths are compared by their own timestamps, and one steady offset per session is estimated and removed.
+- **Trust.** The SDK marks its trace `stable` once its rate confidence reaches 45 out of 100, which takes about 30 seconds. Counting cannot start before that. If it drops, if the SDK reports a problem such as movement or poor light for more than 1.5 seconds, or if samples stop, that stretch is hatched on screen and every set touching it is left out of the score.
+- **The score.** For each set, Nine counts how many breaths really passed since the last nine. Nine on breath nine is right. The result also shows the score from the keys alone, so you can see what the camera adds.
+- **The screen** shows only the last twelve seconds of breathing during the exercise. With a longer window you could count the waves on the screen instead of keeping the count in your head.
+
+`src/core` has no screen, camera or SDK code in it. Run its tests with `npm test`.
+
+## How accurate is the camera?
+
+Use **Check the camera first**. For two minutes you press `Space` once per breath, and Nine reports how many of those breaths the camera found, how many it missed and how many it invented. If you save the sessions, `npm run report` prints the numbers from all of them.
+
+The tests in this repository use invented signals. They show that the code does what it should. They say nothing about how well a webcam reads a real person.
+
+## The study behind it
+
+The exercise is the breath counting task from:
+
+> Levinson DB, Stoll EL, Kindy SD, Merry HL, Davidson RJ (2014). A mind you can count on: validating breath counting as a behavioral measure of mindfulness. *Frontiers in Psychology* 5:1202. [doi:10.3389/fpsyg.2014.01202](https://doi.org/10.3389/fpsyg.2014.01202)
+
+Participants counted breaths from 1 to 9 over and over, pressing one button for breaths 1 to 8 and another for breath 9. In the first two studies they had a third button for a count they knew they had lost. Accuracy came from the button presses. A breathing belt on some participants (52 in Study 1, 69 in Study 2) showed that average press rate followed average breath rate (r = 0.99).
+
+Nine is different in several ways. It compares keys with single breaths, not only averages. It uses a webcam, not a belt. Sessions are shorter (3 to 15 minutes; the studies used 15 to 18), and there are no questions about mind wandering along the way. **This version has not been validated**, and a score here cannot be compared with the scores in the paper.
+
+Later work is mixed. [Wong and colleagues (2018)](https://doi.org/10.1007/s12671-017-0880-1) reproduced the task's basic properties in 127 undergraduates. [Treves and colleagues (2025)](https://doi.org/10.1111/psyp.70071) found no positive link with self-reported mindfulness in 78 adolescents who tend to ruminate, and suggested the task may measure a narrow kind of sustained attention.
+
+## Your data
+
+- The camera starts only after you tick the consent box and press the button. A red lamp and the words "Camera on" stay on screen until it is off. `Esc` stops it at any time.
+- Pictures are processed on your computer and are never recorded or saved by Nine.
+- The SDK contacts Presage over the internet to check the API key and count usage. SDK telemetry is turned off (`enableTelemetry: false`). See Presage's [telemetry page](https://github.com/Presage-Security/SmartSpectra/blob/main/docs/telemetry-and-privacy.md) and [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
+- While it runs, Nine calls no AI service. It does not use the SDK's LLM Insights feature.
+- A result stays in memory until you leave it. If you press Save, one JSON file with the breathing trace, your keys and the times is written to the app's own folder (`~/.config/presage-nine/sessions` on Linux). It stays there until you delete it in the app, one by one or all at once. Nothing is uploaded.
+
+## Licence
+
+The code in this repository is under the [MIT licence](LICENSE). The SmartSpectra SDK is Presage's own software under [their terms](https://physiology.presagetech.com/tos). The Alegreya fonts are under the SIL Open Font License.
