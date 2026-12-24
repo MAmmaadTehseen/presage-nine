@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; media-src blob:">
+  <title>Nine</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <p id="replay-banner" class="replay" role="status" hidden></p>
+
+  <header class="top">
+    <span class="mark">Nine</span>
+    <div class="camera" id="camera" hidden>
+      <span class="lamp" aria-hidden="true"></span>
+      <span id="camera-label">Camera on</span>
+      <button type="button" class="quiet" id="stop"><span id="stop-label">Stop</span> <kbd>Esc</kbd></button>
+    </div>
+    <button type="button" class="quiet" id="open-past">Saved sessions</button>
+  </header>
+
+  <main>
+    <div id="alert" class="alert" role="alert" hidden></div>
+
+    <!-- 1. Start and consent -->
+    <section id="screen-start" class="screen start" aria-labelledby="start-title">
+      <div class="lead">
+        <h1 id="start-title" tabindex="-1">Count your breaths to nine. Then start again.</h1>
+        <p>It sounds easy. The mind wanders anyway, and the count slips. Nine watches your breathing through the camera and shows you where your count and your breaths parted.</p>
+        <dl class="keys">
+          <div><dt><kbd>Space</kbd></dt><dd>breaths one to eight</dd></div>
+          <div><dt><kbd>Enter</kbd></dt><dd>breath nine</dd></div>
+          <div><dt><kbd>Backspace</kbd></dt><dd>I lost count, start again</dd></div>
+        </dl>
+      </div>
+
+      <form id="consent-form" class="consent">
+        <fieldset>
+          <legend>How long</legend>
+          <div class="options">
+            <label><input type="radio" name="minutes" value="3" checked> 3 minutes</label>
+            <label><input type="radio" name="minutes" value="5"> 5 minutes</label>
+            <label><input type="radio" name="minutes" value="10"> 10 minutes</label>
+            <label><input type="radio" name="minutes" value="15"> 15 minutes</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Show how each set went</legend>
+          <div class="options">
+            <label><input type="radio" name="feedback" value="each" checked> after each nine</label>
+            <label><input type="radio" name="feedback" value="end"> only at the end</label>
+          </div>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="sounds"> Play soft sounds, so I can close my eyes</label>
+
+        <h2>Before the camera turns on</h2>
+        <ul class="terms">
+          <li>The camera reads the movement of your chest. The SmartSpectra SDK works that out on this computer. Nine never records or saves any picture or video.</li>
+          <li>The SDK contacts Presage to check the API key and count scanning time. Presage's privacy policy covers that contact. The SDK's telemetry is switched off, and Nine sends nothing to any AI service.</li>
+          <li>Your result stays in memory and is gone when you leave it, unless you press Save. Saved sessions stay on this computer, and you can delete them.</li>
+          <li>This is an attention exercise. It is not a medical device and says nothing about your health.</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="agree"> I am the person in front of the camera, and I agree to this</label>
+        <p id="no-key" class="note" hidden>No API key found. Paste yours after <code>SMARTSPECTRA_API_KEY=</code> in the <code>.env</code> file, then start Nine again.</p>
+        <button type="submit" class="primary" id="turn-on" disabled>Turn on the camera</button>
+      </form>
+    </section>
+
+    <!-- 2. Getting a readable signal -->
+    <section id="screen-settle" class="screen settle" aria-labelledby="settle-title" hidden>
+      <div class="settle-grid">
+        <figure class="preview">
+          <video id="preview" muted playsinline aria-label="Your camera picture. It is not recorded."></video>
+          <figcaption id="preview-note">Shown only here. It is not recorded.</figcaption>
+        </figure>
+        <div>
+          <h1 id="settle-title" tabindex="-1">Sit still and breathe as you normally do</h1>
+          <p id="settle-status" class="status" role="status">Looking for your breathing.</p>
+          <ul class="tips">
+            <li>Keep your face and upper chest in the picture, facing the camera.</li>
+            <li>Put light in front of you, not behind you.</li>
+            <li>Plain, light clothes are easier to read than dark or striped ones.</li>
+          </ul>
+          <p class="actions">
+            <button type="button" class="primary" id="begin" disabled>Start counting</button>
+            <button type="button" id="begin-check" disabled>Check the camera first</button>
+          </p>
+          <p class="note">The check takes two minutes. You press Space once for each breath, and Nine tells you how many of them the camera saw.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. The exercise, and the camera check -->
+    <section id="screen-task" class="screen task" aria-labelledby="task-title" hidden>
+      <div class="task-head">
+        <h1 id="task-title" tabindex="-1">Count</h1>
+        <p id="task-time" class="time"></p>
+      </div>
+      <p id="task-status" class="status" role="status"></p>
+    </section>
+
+    <!-- The moving trace is shared by screens 2 and 3 -->
+    <figure id="trace-figure" class="trace" hidden>
+      <canvas id="trace" role="img" aria-labelledby="trace-note"></canvas>
+      <figcaption><span id="trace-note"></span> <span id="rate"></span></figcaption>
+    </figure>
+
+    <div id="pads" class="pads" hidden>
+      <button type="button" data-key="count" id="pad-count"><span>One to eight</span> <kbd>Space</kbd></button>
+      <button type="button" data-key="nine" id="pad-nine"><span>Nine</span> <kbd>Enter</kbd></button>
+      <button type="button" data-key="lost" id="pad-lost"><span>Lost count</span> <kbd>Backspace</kbd></button>
+    </div>
+
+    <p id="verdict-live" class="sr" role="status"></p>
+    <ol id="live-sets" class="sets" aria-label="Finished sets, newest first" hidden></ol>
+
+    <!-- 4. Result -->
+    <section id="screen-result" class="screen result" aria-labelledby="result-title" hidden>
+      <h1 id="result-title" tabindex="-1"></h1>
+      <p id="result-lead" class="lead-line"></p>
+      <dl id="result-facts" class="facts"></dl>
+      <div class="legend" id="result-legend">
+        <span><i class="lg-breath"></i> breath the camera saw</span>
+        <span><i class="lg-key"></i> your key, one to eight</span>
+        <span><i class="lg-nine"></i> your nine</span>
+        <span><i class="lg-hatch"></i> not readable, not scored</span>
+      </div>
+      <ol id="result-sets" class="sets" aria-label="Every set, in order"></ol>
+      <p id="result-caveat" class="note"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="again">Go again</button>
+        <button type="button" id="save">Save on this computer</button>
+        <button type="button" class="danger" id="delete-result" hidden>Delete saved session</button>
+        <span id="save-status" role="status" class="note"></span>
+      </div>
+    </section>
+
+    <!-- 5. Saved sessions -->
+    <section id="screen-past" class="screen past" aria-labelledby="past-title" hidden>
+      <h1 id="past-title" tabindex="-1">Saved sessions</h1>
+      <p class="note">These files are only on this computer. They hold the breathing trace, your keys and the times. No picture, no video, no name. They stay until you delete them.</p>
+      <ul id="past-list" class="past-list"></ul>
+      <p id="past-status" role="status" class="note"></p>
+      <div class="actions">
+        <button type="button" id="past-back">Back</button>
+        <button type="button" class="danger" id="delete-all" hidden>Delete all</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="out/app.js"></script>
+</body>
+</html>
