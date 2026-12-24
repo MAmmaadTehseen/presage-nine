@@ -17,7 +17,7 @@ npm run check:sdk         # loads the SDK and checks the key, without the camera
 npm start
 ```
 
-`npm install` downloads about 650 MB, because the SDK package brings its native library for every platform and Electron adds its own. The first `npm start` finishes the Electron download.
+`npm install` downloads about 700 MB in all, because the SDK package brings its native library for every platform and Electron adds its own. The first `npm start` finishes the Electron download.
 
 The SDK supports Linux x64 and arm64 (glibc 2.35 or newer), macOS on Apple Silicon, and Windows x64. Nine has been run on Ubuntu 26.04 x64 only.
 
