@@ -55,7 +55,7 @@ keys ───────── alignment.js        pairs keys with breaths, in
                    scoring.js      on nine, early, late, lost, or not scored
 ```
 
-- **The signal.** The app asks the SDK for `CHEST_BREATHING` and `BREATHING_RATE` only. The SDK gives a waveform and a 30-second average rate. It does not mark single breaths, so `src/core/breath-detector.js` does that: light smoothing, then a turning-point tracker that accepts the top of a breath once the trace has fallen by 30% of that person's recent breath size.
+- **The signal.** The app asks the SDK for `CHEST_BREATHING` and `BREATHING_RATE` only. The SDK gives a waveform and a 30-second average rate. It does not mark single breaths, so `src/core/breath-detector.js` does that: light smoothing, then a turning-point tracker that accepts the top of a breath once the trace has fallen by a share of that person's recent breath size. The share is small (12%) on a clean trace, so that shallow breaths count, and grows up to 30% when the trace is rough, so that noise does not. A rise that is too short for this person's usual breath is taken for a twitch or a heartbeat.
 - **Delay.** A breath is therefore reported a little after it happens. Nothing in the score depends on that delay, because keys and breaths are compared by their own timestamps, and one steady offset per session is estimated and removed.
 - **Trust.** The SDK marks its trace `stable` once its rate confidence reaches 45 out of 100, which takes about 30 seconds. Counting cannot start before that. If it drops, if the SDK reports a problem such as movement or poor light for more than 1.5 seconds, or if samples stop, that stretch is hatched on screen and every set touching it is left out of the score.
 - **The score.** For each set, Nine counts how many breaths really passed since the last nine. Nine on breath nine is right. The result also shows the score from the keys alone, so you can see what the camera adds.
@@ -67,7 +67,21 @@ keys ───────── alignment.js        pairs keys with breaths, in
 
 Use **Check the camera first**. For two minutes you press `Space` once per breath, and Nine reports how many of those breaths the camera found, how many it missed and how many it invented. If you save the sessions, `npm run report` prints the numbers from all of them.
 
-The tests in this repository use invented signals. They show that the code does what it should. They say nothing about how well a webcam reads a real person.
+If the numbers are poor, `npm run tune` replays your saved checks through the breath detector and draws every missed and extra breath next to your taps. `npm run tune -- --set turnShare=0.2` tries another setting without changing anything, and `npm run tune -- --compare` ranks many of them.
+
+### The detector on invented signals
+
+`npm run bench` runs the breath detector on breathing signals **invented by a script**: slow and fast, uneven, shallow, with pauses, sighs, drift, posture shifts, dropouts, uneven sample timing, heartbeat ripple, noise, gain changes and upside down. `bench/signals.mjs` says where the sizes come from, and which are guesses. The detector was tuned on one set, and measured on another with other seeds, other settings and four new conditions (`npm run bench -- --held-out`, 31,059 invented breaths):
+
+| Invented signals only | First detector | Now |
+| --- | --- | --- |
+| Breaths missed | 3.7% | 0.9% |
+| Extra breaths | 0.1% | 0.1% |
+| Runs of nine breaths with any slip | 19.0% | 7.4% |
+
+It is still weak on strong slow drift (37% of runs of nine have a slip), on everything going wrong at once (25%) and on very shallow stretches (19%). After long pauses it does slightly worse than the first version, with more extra breaths.
+
+These numbers, like the tests, show what the code does with made-up input. They say nothing about how well a webcam reads a real person.
 
 ## The study behind it
 
@@ -87,7 +101,7 @@ Later work is mixed. [Wong and colleagues (2018)](https://doi.org/10.1007/s12671
 - Pictures are processed on your computer and are never recorded or saved by Nine.
 - The SDK contacts Presage over the internet to check the API key and count usage. SDK telemetry is turned off (`enableTelemetry: false`). See Presage's [telemetry page](https://github.com/Presage-Security/SmartSpectra/blob/main/docs/telemetry-and-privacy.md) and [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
 - While it runs, Nine calls no AI service. It does not use the SDK's LLM Insights feature.
-- A result stays in memory until you leave it. If you press Save, one JSON file with the breathing trace, your keys and the times is written to the app's own folder (`~/.config/presage-nine/sessions` on Linux). It stays there until you delete it in the app, one by one or all at once. Nothing is uploaded.
+- A result stays in memory until you leave it. If you press Save, one JSON file with the breathing trace and rate, how readable the signal was, your keys and the times is written to the app's own folder (`~/.config/presage-nine/sessions` on Linux). It stays there until you delete it in the app, one by one or all at once. Nothing is uploaded.
 
 ## Licence
 
