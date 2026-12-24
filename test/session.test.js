@@ -63,3 +63,31 @@ test('refuses files that are not recordings', () => {
     assert.throws(() => validateRecording(x), /not a Nine recording/);
   }
 });
+
+test('a signal that runs seconds behind is still judged fairly', () => {
+  const rec = build([9, 8, 9, 9]);
+  const delay = 3000;
+  const session = new Session();
+  const live = [];
+  const events = recordingEvents(rec).map((e) => ({ ...e, due: e.type === 'sample' ? e.t + delay : e.t }));
+  events.sort((a, b) => a.due - b.due);
+  for (const e of events) {
+    if (e.type === 'sample') session.sample({ ...e, arrivedAt: e.due });
+    else applyEvent(session, e);
+    for (const s of session.judge(e.due)) live.push(s.verdict);
+    if (e.due > 40000 && e.due < 250000) assert.equal(session.quality.now(e.due).trusted, true);
+  }
+  assert.deepEqual(live, ['on', 'early', 'on', 'on']);
+  assert.equal(session.delayMs, delay);
+});
+
+test('stopping right after a nine does not count it as a mistake', () => {
+  const rec = build([9, 9]);
+  const second = rec.presses.filter((p) => p[1] === 'nine')[1][0];
+  rec.samples = rec.samples.filter((s) => s[0] < second - 700); // its breath has not arrived
+  rec.presses = rec.presses.filter((p) => p[0] <= second);
+  rec.to = second + 200;
+  const r = sessionFromRecording(rec).result();
+  assert.deepEqual(r.sets.map((s) => s.verdict), ['on', 'unscored']);
+  assert.equal(r.sets[1].cut, true);
+});

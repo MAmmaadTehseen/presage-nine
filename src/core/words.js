@@ -16,7 +16,9 @@ export function verdictText(set) {
   }
 }
 
-export function detailText(set) {
+/** `startedAt` lets the sentence say how far into the session a slip was. */
+export function detailText(set, startedAt = null) {
+  if (set.cut) return 'The session ended before the camera could confirm this set.';
   if (set.verdict === 'unscored') return 'The camera could not read your breathing for part of this set.';
   if (set.verdict === 'lost') return `Caught after ${plural(set.keyCount, 'key')}. Noticing is part of the exercise.`;
   if (set.verdict === 'on') {
@@ -25,8 +27,9 @@ export function detailText(set) {
     return 'The count held, with an extra key along the way.';
   }
   const slip = set.firstSlip;
-  if (slip?.kind === 'missed') return `Breath ${word(slip.breath)} went by without a key.`;
-  if (slip?.kind === 'extra') return `There was a key with no breath, around breath ${word(slip.breath)}.`;
+  const when = slip && startedAt !== null ? `, ${clock(slip.t - startedAt)} in` : '';
+  if (slip?.kind === 'missed') return `Breath ${word(slip.breath)} went by without a key${when}.`;
+  if (slip?.kind === 'extra') return `There was a key with no breath, around breath ${word(slip.breath)}${when}.`;
   return set.verdict === 'early'
     ? 'Every breath had a key, so the count itself jumped ahead.'
     : 'Every breath had a key, so the count ran past nine.';

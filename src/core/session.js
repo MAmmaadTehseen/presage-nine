@@ -31,7 +31,7 @@ export class Session {
     if (this.samples.length && t <= this.samples.at(-1).t) return [];
     this.samples.push({ t, v, stable: Boolean(stable) });
     if (Number.isFinite(arrivedAt)) this.arrivals.push(arrivedAt - t);
-    this.quality.sample({ t, stable: Boolean(stable) });
+    this.quality.sample({ t, stable: Boolean(stable), arrivedAt });
     const found = this.detector.push({ t, v });
     this.breaths.push(...found);
     return found;
@@ -56,6 +56,11 @@ export class Session {
     return true;
   }
 
+  /** How far behind real time the signal is running, in ms. */
+  get delayMs() {
+    return this.arrivals.length ? Math.max(0, median(this.arrivals.slice(-90))) : 0;
+  }
+
   /** Breaths that belong to the task, with one breath of margin before it. */
   #taskBreaths() {
     return this.breaths.filter((b) => b.t >= this.from - 6000 && b.t <= (this.to ?? Infinity) + 6000);
@@ -64,7 +69,8 @@ export class Session {
   /**
    * Sets that can be judged by time t and have not been returned yet.
    * A nine is judged when its breath has been confirmed, or when enough time
-   * has passed that no matching breath is coming.
+   * has passed that no matching breath is coming. Both allow for a signal that
+   * runs behind real time.
    */
   judge(t) {
     const closers = this.presses.filter((p) => p.key !== 'count');
@@ -77,7 +83,7 @@ export class Session {
     while (ready < closers.length) {
       const p = closers[ready];
       const settled = p.key === 'lost' || (paired.has(p) && t - p.t > 1200);
-      if (!settled && t - p.t < a.period * 0.75 + 1500) break;
+      if (!settled && t - p.t < a.period * 0.75 + 1500 + this.delayMs) break;
       ready += 1;
     }
     if (ready === this.judged) return [];
@@ -100,6 +106,14 @@ export class Session {
       return { mode: 'check', from: this.from, to, spans, lag, check: scoreTaps({ breaths, taps: this.presses, spans }) };
     }
     const { sets, offset, period } = scoreSets({ breaths, presses: this.presses, spans });
+    // Stopped so soon after a nine that its breath had not come through yet:
+    // calling that "too early" would be blaming the person for our delay.
+    const last = sets.at(-1);
+    const lastSample = this.samples.at(-1)?.t ?? to;
+    if (last && (last.verdict === 'early' || last.verdict === 'late') && lastSample - last.to < period * 0.75) {
+      last.verdict = 'unscored';
+      last.cut = true;
+    }
     return {
       mode: 'count',
       from: this.from,

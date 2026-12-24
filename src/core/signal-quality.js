@@ -24,10 +24,12 @@ export class SignalQuality {
     this.unstableFrom = null;
     this.warning = null; // {from, code, hint}
     this.lastSampleAt = null;
+    this.lastArrivalAt = null; // samples can reach us well after they were taken
     this.startedAt = null;
   }
 
-  sample({ t, stable }) {
+  sample({ t, stable, arrivedAt = t }) {
+    this.lastArrivalAt = arrivedAt;
     if (this.startedAt === null) this.startedAt = t;
     if (this.lastSampleAt !== null && t - this.lastSampleAt > this.options.gapMs) {
       this.closed.push({ from: this.lastSampleAt, to: t, reason: 'gap' });
@@ -63,7 +65,7 @@ export class SignalQuality {
     if (this.warning && t - this.warning.from > this.options.graceMs) {
       return { trusted: false, reason: 'validation', hint: this.warning.hint };
     }
-    if (t - this.lastSampleAt > this.options.gapMs) return { trusted: false, reason: 'gap', hint: '' };
+    if (t - this.lastArrivalAt > this.options.gapMs) return { trusted: false, reason: 'gap', hint: '' };
     if (this.unstableFrom !== null) return { trusted: false, reason: 'confidence', hint: '' };
     return { trusted: true, reason: 'ok', hint: '' };
   }
@@ -75,7 +77,7 @@ export class SignalQuality {
     if (this.warning && t - this.warning.from > this.options.graceMs) {
       all.push({ from: this.warning.from, to: t, reason: 'validation' });
     }
-    if (this.lastSampleAt !== null && t - this.lastSampleAt > this.options.gapMs) {
+    if (this.lastArrivalAt !== null && t - this.lastArrivalAt > this.options.gapMs) {
       all.push({ from: this.lastSampleAt, to: t, reason: 'gap' });
     }
     return all.sort((a, b) => a.from - b.from);
