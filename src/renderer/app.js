@@ -80,7 +80,6 @@ const handlers = {
     } else {
       await closeSource();
       state.session = null;
-      resetConsent();
       show('start');
     }
     setAlert(message);
@@ -116,6 +115,7 @@ async function closeSource() {
   state.source = null;
   trace.stop();
   $('preview').srcObject = null;
+  resetConsent(); // agreement covers one sitting, never the next
   if (source) await source.stop();
   if (state.source === null) $('camera').hidden = true;
 }
@@ -233,8 +233,9 @@ async function stop() {
   if (state.screen === 'task') return finish();
   await closeSource();
   state.session = null;
-  if (state.replay?.fromDisk) { leaveReplay(); return openPast(); }
-  resetConsent();
+  const { fromDisk } = state.replay ?? {};
+  leaveReplay();
+  if (fromDisk) return openPast();
   show('start');
 }
 
@@ -371,7 +372,6 @@ $('again').addEventListener('click', () => {
   state.session = null;
   if (state.replay?.fromDisk) { leaveReplay(); openPast(); return; }
   leaveReplay();
-  resetConsent();
   show('start');
 });
 
@@ -458,7 +458,7 @@ function pastRow(item) {
   return li;
 }
 
-$('open-past').addEventListener('click', openPast);
+$('open-past').addEventListener('click', () => { leaveReplay(); openPast(); });
 $('past-back').addEventListener('click', () => show('start'));
 $('delete-all').addEventListener('click', async () => {
   const b = $('delete-all');
