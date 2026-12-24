@@ -173,6 +173,7 @@ export const TUNING = {
     'uneven sample timing': { timing: 0.4, unsteadyFps: [0.25, 1] },
     'strong heartbeat ripple': { ripple: 0.12 },
     'noisy': { noise: 0.12, redNoise: 0.02 },
+    'very noisy': { noise: 0.2, redNoise: 0.04, ripple: 0.08 },
     'upside down': { invert: true },
     'gain changes': { gainEvery: 45000, gainBy: [2, 4] },
   },

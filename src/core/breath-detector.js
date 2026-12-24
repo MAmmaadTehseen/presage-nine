@@ -11,18 +11,34 @@
 // is also why a breath is reported a moment after it happened. Each event says
 // both when the breath peaked (`t`) and when we became sure (`confirmedAt`).
 //
+// The share is small on a clean trace, so that shallow breaths are found, and
+// grows with the measured roughness of the trace, so that noise is not.
+//
+// When no turn comes for longer than a usual breath, the share shrinks, so
+// breathing that suddenly gets smaller is picked up again. What stops a
+// heartbeat from passing as a breath then is time: a rise has to last a
+// certain share of this person's usual breath.
+//
 // Units: time in milliseconds, trace value in the SDK's arbitrary units.
 
 export const DETECTOR_DEFAULTS = Object.freeze({
   smoothingMs: 250, // time constant of the low-pass filter
-  turnShare: 0.3, // share of a typical swing needed to accept a turn
+  turnShare: 0.12, // share of a typical swing needed to accept a turn
+  roughTurns: 3, // ... and at least this many times the roughness of the trace
+  maxTurnShare: 0.3, // ... but never more than this share
+  roughMs: 200, // roughness is how much the trace bends within this time
+  roughWindowMs: 10000, // and is the median over this long
   warmupMs: 4000, // signal needed before the first turn can be judged
   warmupWindowMs: 8000, // window used to guess the size of a breath at first
-  minBreathMs: 1500, // 40 breaths a minute, the top of the SDK's range
+  minBreathMs: 1000, // two tops closer than this are one breath
+  minBreathShare: 0.4, // ... or closer than this share of a usual breath
   minRiseMs: 400, // a rise faster than this is a twitch, not a breath
+  minRiseShare: 0.15, // ... or faster than this share of a usual breath
   gapMs: 1000, // a hole in the signal this long restarts the tracker
   memory: 9, // how many recent swings define "typical"
-  relaxAfterMs: 12000, // no turn for this long: start trusting smaller swings
+  relaxAfter: 1.5, // no turn for this many usual breaths: trust smaller swings
+  relaxPace: 0.7, // how fast the share then shrinks, in usual breaths
+  relaxFloor: 0.35, // but never below this part of the normal share
 });
 
 const median = (values) => {
@@ -30,6 +46,7 @@ const median = (values) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export class BreathDetector {
   constructor(options = {}) {
@@ -37,15 +54,31 @@ export class BreathDetector {
     this.reset();
   }
 
+  /** Forget everything, including how big and how long this person's breaths are. */
   reset() {
-    this.last = null; // last smoothed sample {t, v}
-    this.recent = []; // smoothed samples used only while warming up
     this.swings = []; // sizes of recent accepted swings
+    this.spacings = []; // times between recent breaths
+    this.roughness = 0;
+    this.#restart();
+  }
+
+  /** Start tracking afresh after a hole, but keep what we know of the breathing. */
+  #restart() {
+    this.last = null; // last smoothed sample {t, v}
+    this.recent = []; // samples used only while warming up
+    this.bends = []; // how far the trace bends over a fifth of a second, lately
+    this.lags = []; // smoothed samples needed to measure that
     this.direction = 0; // 1 rising, -1 falling, 0 not known yet
     this.high = null; // running maximum since the last bottom
     this.low = null; // running minimum since the last top
+    this.broken = null; // a rise that was too short to be a breath
     this.lastTurnAt = null;
     this.lastBreathAt = -Infinity;
+  }
+
+  /** The usual time between breaths, or a middling guess before we know it. */
+  get period() {
+    return this.spacings.length >= 3 ? clamp(median(this.spacings), 1500, 12000) : 4000;
   }
 
   /** Size of swing that counts as a turn right now, or null while warming up. */
@@ -65,13 +98,32 @@ export class BreathDetector {
       typical = hi - lo;
     }
     if (!(typical > 0)) return null;
-    return typical * o.turnShare * this.#relax(t);
+    const wanted = Math.max(typical * o.turnShare * this.#relax(t), this.roughness * o.roughTurns);
+    return Math.min(wanted, typical * o.maxTurnShare);
   }
 
-  /** 1 normally, shrinking towards 0 when no turn has been seen for a while. */
+  /** 1 normally, shrinking when no turn has been seen for a while. */
   #relax(t) {
-    const quiet = this.lastTurnAt === null ? 0 : t - this.lastTurnAt - this.options.relaxAfterMs;
-    return quiet > 0 ? Math.exp(-quiet / 10000) : 1;
+    const o = this.options;
+    if (this.lastTurnAt === null) return 1;
+    const quiet = (t - this.lastTurnAt) / this.period - o.relaxAfter;
+    return quiet > 0 ? Math.max(o.relaxFloor, Math.exp(-quiet / o.relaxPace)) : 1;
+  }
+
+  /**
+   * Keep track of how rough the trace is. A breath is almost straight over a
+   * fifth of a second; noise and heartbeats are not.
+   */
+  #feel(s) {
+    const { roughMs, roughWindowMs } = this.options;
+    const { lags, bends } = this;
+    lags.push(s);
+    while (lags.length > 2 && lags[1].t <= s.t - 2 * roughMs) lags.shift();
+    if (s.t - lags[0].t < 2 * roughMs || (bends.length && s.t - bends.at(-1).t < roughMs / 2)) return;
+    const mid = lags.find((x) => x.t >= s.t - roughMs);
+    bends.push({ t: s.t, v: Math.abs(s.v - 2 * mid.v + lags[0].v) });
+    while (s.t - bends[0].t > roughWindowMs) bends.shift();
+    this.roughness = median(bends.map((x) => x.v));
   }
 
   /**
@@ -83,13 +135,14 @@ export class BreathDetector {
     const o = this.options;
     if (this.last) {
       if (t <= this.last.t) return [];
-      if (t - this.last.t > o.gapMs) this.reset();
+      if (t - this.last.t > o.gapMs) this.#restart();
     }
 
     const prev = this.last;
-    const value = prev ? prev.v + (v - prev.v) * (1 - Math.exp(-(t - prev.t) / o.smoothingMs)) : v;
-    const s = { t, v: value };
+    const smooth = prev ? prev.v + (v - prev.v) * (1 - Math.exp(-(t - prev.t) / o.smoothingMs)) : v;
+    const s = { t, v: smooth };
     this.last = s;
+    this.#feel(s);
 
     if (this.swings.length < 3) {
       this.recent.push(s);
@@ -115,16 +168,26 @@ export class BreathDetector {
 
   #top(s) {
     const o = this.options;
-    const { high, low } = this;
+    const { high, period } = this;
+    // A rise broken by a twitch or a heartbeat is still one rise.
+    const low = this.broken && high.v > this.broken.high.v ? this.broken.low : this.low;
     const size = high.v - low.v;
     const relaxed = this.#relax(s.t) < 1;
     this.direction = -1;
-    this.lastTurnAt = s.t;
     this.low = s;
-    const tooSoon = high.t - this.lastBreathAt < o.minBreathMs;
-    const tooSharp = high.t - low.t < o.minRiseMs;
-    if (tooSoon || tooSharp) return [];
+    const tooSoon = high.t - this.lastBreathAt < Math.max(o.minBreathMs, o.minBreathShare * period);
+    const tooSharp = high.t - low.t < Math.max(o.minRiseMs, o.minRiseShare * period);
+    if (tooSoon || tooSharp) {
+      this.broken = { low, high }; // not a breath, but maybe part of one
+      return [];
+    }
+    this.broken = null;
+    this.lastTurnAt = s.t;
     this.#remember(size, relaxed);
+    if (Number.isFinite(this.lastBreathAt)) {
+      this.spacings.push(high.t - this.lastBreathAt);
+      if (this.spacings.length > o.memory) this.spacings.shift();
+    }
     this.lastBreathAt = high.t;
     // The filter delays the trace by roughly its time constant; undo that.
     return [{
@@ -137,8 +200,9 @@ export class BreathDetector {
 
   #bottom(s) {
     if (this.high && this.high.t < this.low.t) this.#remember(this.high.v - this.low.v, this.#relax(s.t) < 1);
+    if (this.broken && this.low.v <= this.broken.low.v) this.broken = null;
     this.direction = 1;
-    this.lastTurnAt = s.t;
+    if (!this.broken) this.lastTurnAt = s.t;
     this.high = s;
   }
 
