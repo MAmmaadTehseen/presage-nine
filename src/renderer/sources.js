@@ -63,8 +63,13 @@ export class LiveSource {
       this.stream = stream;
       h.stream(stream);
     });
-    this.sdk.on('validationStatus', (code, _us, hint) => h.validation({ t: this.now(), code, hint }));
+    this.sdk.on('validationStatus', (code, _us, hint) => {
+      if (!this.stopped) h.validation({ t: this.now(), code, hint });
+    });
     this.sdk.on('metrics', (buffer) => {
+      // The reader keeps talking while it winds down. By then a new sitting may
+      // have begun, and these samples do not belong to it.
+      if (this.stopped) return;
       const breathing = decodeMetrics(buffer).breathing;
       if (!breathing) return;
       const arrivedAt = this.now();
@@ -106,8 +111,8 @@ export class LiveSource {
 
   async stop() {
     this.stopped = true;
-    // The SDK lets go of the camera only after it has wound down, which can
-    // take seconds. Switch the camera off first.
+    // The SDK lets go of this stream only after it has wound down, which can
+    // take seconds. Its own copy it stops first thing, in stop() below.
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     const { sdk } = this;
     this.sdk = null;

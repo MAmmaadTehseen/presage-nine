@@ -21,6 +21,7 @@ const state = {
   hasKey: false,
   replay: null,
   wasTrusted: false,
+  closing: null, // the last source, still winding down
 };
 
 const trace = new Trace($('trace'), () => (state.source ? state.source.now() - (state.session?.delayMs ?? 0) : 0));
@@ -79,7 +80,7 @@ const handlers = {
     if (state.screen === 'task' && state.session?.presses.length) {
       await finish();
     } else {
-      await closeSource();
+      closeSource();
       state.session = null;
       show('start');
     }
@@ -107,22 +108,21 @@ async function openSource(source) {
   show('settle');
   clearInterval(state.timer);
   state.timer = setInterval(update, 200);
-  await source.start();
+  await state.closing; // the reader can only run once at a time
+  if (state.source === source) await source.start();
 }
 
-async function closeSource() {
+function closeSource() {
   clearInterval(state.timer);
   const { source } = state;
   state.source = null;
   trace.stop();
   $('preview').srcObject = null;
-  if (source?.live) {
-    $('camera').querySelector('.lamp').hidden = true;
-    $('camera-label').textContent = 'Camera off, one moment';
-  }
   resetConsent(); // agreement covers one sitting, never the next
-  if (source) await source.stop();
-  if (state.source === null) $('camera').hidden = true;
+  $('camera').hidden = true;
+  // stop() switches the camera off at once. The reader behind it can take
+  // seconds to wind down, and nobody should have to wait for that.
+  if (source) state.closing = source.stop();
 }
 
 // Five times a second: status line, clock, and any set that can now be judged.
@@ -191,7 +191,7 @@ function settleText(q, session, t) {
   const waited = t - session.quality.startedAt;
   return waited < 32000
     // In steps of ten, or a screen reader would read out every second.
-    ? `I see your chest moving. The reading needs about ${Math.max(1, Math.ceil((32000 - waited) / 10000)) * 10} more seconds to become reliable.`
+    ? `I see your chest moving. The reading needs about ${Math.max(1, Math.round((32000 - waited) / 10000)) * 10} more seconds to become reliable.`
     : 'The reading is still not reliable. More light, a plainer top, or sitting stiller may help.';
 }
 
@@ -217,7 +217,7 @@ async function finish() {
   if (!session || !source || !session.running) return;
   session.end(source.now());
   const live = source.live;
-  await closeSource();
+  closeSource();
   if (state.options.sounds) play('end');
   const recording = session.toRecording({
     source: live ? 'live' : state.replay.recording.source,
@@ -243,7 +243,7 @@ function press(key) {
 async function stop() {
   if (!state.source) return;
   if (state.screen === 'task') return finish();
-  await closeSource();
+  closeSource();
   state.session = null;
   const { fromDisk } = state.replay ?? {};
   leaveReplay();
