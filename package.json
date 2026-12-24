@@ -20,7 +20,8 @@
     "start": "npm run build && electron .",
     "replay": "npm run build && electron . --replay",
     "test": "node --test test/*.test.js",
-    "check:sdk": "node scripts/check-sdk.mjs"
+    "check:sdk": "node scripts/check-sdk.mjs",
+    "report": "node scripts/report.mjs"
   },
   "engines": {
     "node": ">=22"
